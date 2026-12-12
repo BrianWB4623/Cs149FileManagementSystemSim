@@ -3,17 +3,27 @@
 #include <string.h>
 
 //will display the contents of directory
-
 void listDirectory(int sectorNumber) {
 
-    //goes through all of the 25 directories 
-    //checks if entry has name the prints name 
+    // Display column headings
+    printf("Filename\tSize\tFirst Block\n");
+    printf("--------------------------------\n");
+
+    // Go through all 25 directory entries
     for (int i = 0; i < ENTRIES_PER_SECTOR; i++) {
-        if (sector[sectorNumber].directory.dir[i].name[0] != '\0' ) {
-            printf("%s\n", sector[sectorNumber].directory.dir[i].name);
+
+        struct dirEntry *entry =
+            &sector[sectorNumber].directory.dir[i];
+
+        // Only display entries that contain a filename
+        if (entry->name[0] != '\0') {
+
+            printf("%s\t\t%d\t%d\n",
+                   entry->name,
+                   entry->size,
+                   entry->link);
         }
     }
-
 }
 
 // searches for a filename in a directory sector
@@ -71,45 +81,86 @@ int createFile(int sectorNumber, const char *name) {
     return -1;
 }
 
+
 int deleteFile(int sectorNumber, const char *name) {
 
-    // makes sure the filename is valid
+    // Make sure the filename is valid
     if (name == NULL) {
         printf("Invalid filename.\n");
         return -1;
     }
 
-    // searches for the file
+    // Find the file in the directory
     int index = findEntry(sectorNumber, name);
 
-    // does it exist
     if (index == -1) {
         printf("File not found.\n");
         return -1;
     }
 
-    // get the directory entry
+    // Get the file's information
     struct dirEntry *entry =
         &sector[sectorNumber].directory.dir[index];
 
-    // selectively deletes empty files (temp)
-    if (entry->type != 'U' ||
-        entry->link != 0 ||
-        entry->size != 0) {
-        printf("Cannot delete this entry yet.\n");
+    // Make sure this is a regular file
+    if (entry->type != 'U') {
+        printf("Cannot delete this entry.\n");
         return -1;
     }
 
-    // clears the file info
+    // Do not delete a file that is currently open
+    if (currentFile.isOpen &&
+        currentFile.directorySector == sectorNumber &&
+        currentFile.directoryEntry == index) {
+
+        printf("Cannot delete an open file.\n");
+        return -1;
+    }
+
+    // Start with the first allocated block
+    int current = entry->link;
+    int blocksReleased = 0;
+
+    // Check the block chain before releasing anything
+    int visited[NUM_SECTORS] = {0};
+    int check = current;
+
+    while (check != 0) {
+        if (check < 1 || check >= NUM_SECTORS ||
+            visited[check]) {
+            printf("Invalid file block chain.\n");
+            return -1;
+        }
+
+        visited[check] = 1;
+        check = sector[check].data.frwdf;
+    }
+
+    // Release all blocks belonging to this file
+    while (current != 0) {
+
+        // Remember the next block
+        int next = sector[current].data.frwdf;
+
+        // Return this block to the free list
+        Insert(current);
+        blocksReleased++;
+
+        // Move to the next block
+        current = next;
+    }
+
+    // Clear the file information
     entry->type = 'F';
     entry->name[0] = '\0';
     entry->link = 0;
     entry->size = 0;
 
-    // increase the number of available entries
+    // Update the available directory entries
     sector[sectorNumber].directory.free++;
 
     printf("File '%s' deleted successfully.\n", name);
+    printf("Released %d disk blocks.\n", blocksReleased);
 
     return 0;
 }
