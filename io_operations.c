@@ -390,7 +390,7 @@ int processCommand(char *line){
 
 /* Runs the Member 3 command loop until EXIT is entered. */
 void commandLoop(void){
-    char line[512];
+    char line[2048];
     while(1){
         printf("fs> ");
         if(fgets(line, sizeof(line), stdin) == NULL){
