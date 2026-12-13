@@ -10,8 +10,6 @@ void listDirectory(int sectorNumber);
 int createDirectory(int parentSector, const char *name);
 
 //will display the contents of directory
-
-
 void listDirectory(int sectorNumber) {
 
     printf("%-12s %-12s %-8s %-12s\n",
@@ -194,7 +192,6 @@ int findFreeDirectoryEntry(int startSector,
         return 1;
     }
 }
-
 
 int createFile(int sectorNumber, const char *name) {
 
