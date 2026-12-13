@@ -3,8 +3,22 @@
 #include <string.h>
 #include "filesystem.h"
 
-/* Member 3: file access operations. */
+int createDirectory(int parentSector, const char *name);
+int createFile(int sectorNumber, const char *name);
+int deleteFile(int sectorNumber, const char *name);
+int findEntry(int sectorNumber, const char *name);
+int deleteDirectory(int parentSector, const char *name);
+
+int findEntryInChain(int startSector, const char *name,
+                     int *foundSector, int *foundIndex);
+
+void listDirectory(int sectorNumber);
+
+/* file access operations. */
 struct openFileInfo currentFile = {0, 0, 0, '\0', 0};
+
+/* Sector number of the directory the user is currently in. */
+int currentDirectory = 0;
 
 /* Opens one regular file in the root directory. */
 int openFile(char mode, const char *name){
@@ -21,13 +35,19 @@ int openFile(char mode, const char *name){
         return -1;
     }
 
+    int directorySector = -1;
     int directoryEntry = -1;
-    for(int i = 0; i < ENTRIES_PER_SECTOR; i++){
-        if(sector[0].directory.dir[i].type == 'U' &&
-           strcmp(sector[0].directory.dir[i].name, name) == 0){
-            directoryEntry = i;
-            break;
-        }
+
+    if (!findEntryInChain(currentDirectory, name,
+                          &directorySector, &directoryEntry)) {
+        printf("OPEN failed: file '%s' does not exist.\n", name);
+        return -1;
+    }
+
+    // A directory cannot be opened as a regular file
+    if (sector[directorySector].directory.dir[directoryEntry].type != 'U') {
+        printf("OPEN failed: '%s' is not a regular file.\n", name);
+        return -1;
     }
 
     if(directoryEntry == -1){
@@ -36,11 +56,11 @@ int openFile(char mode, const char *name){
     }
 
     currentFile.isOpen = 1;
-    currentFile.directorySector = 0;
+    currentFile.directorySector = directorySector;
     currentFile.directoryEntry = directoryEntry;
     currentFile.mode = mode;
     currentFile.position = mode == 'O'
-        ? sector[0].directory.dir[directoryEntry].size : 0;
+        ? sector[directorySector].directory.dir[directoryEntry].size : 0;
     printf("Opened '%s' in mode %c.\n", name, mode);
     return 0;
 }
@@ -224,6 +244,93 @@ int processCommand(char *line){
     }
     if(strcmp(line, "CLOSE") == 0){
         closeFile();
+        return 0;
+    }
+
+    // CREATE U filename: create a regular file
+    char fileType;
+    char fileName[9];
+    char extra;
+
+    if (sscanf(line, "CREATE %c %8s %c",
+           &fileType, fileName, &extra) == 2) {
+
+        if (fileType == 'U') {
+        createFile(currentDirectory, fileName);
+        }
+        else if (fileType == 'D') {
+        createDirectory(currentDirectory, fileName);
+        }
+        else {
+            printf("Unsupported file type.\n");
+        }
+
+    return 0;
+}
+
+
+    // DELETE a file or empty directory
+    if (sscanf(line, "DELETE %8s %c",
+               fileName, &extra) == 1) {
+
+        int foundSector, foundIndex;
+
+        if (!findEntryInChain(currentDirectory, fileName,
+                              &foundSector, &foundIndex)) {
+            printf("File or directory not found.\n");
+        }
+        else {
+            struct dirEntry *entry =
+                &sector[foundSector].directory.dir[foundIndex];
+
+            if (entry->type == 'U') {
+                deleteFile(foundSector, fileName);
+            }
+            else if (entry->type == 'D') {
+                deleteDirectory(foundSector, fileName);
+            }
+        }
+
+        return 0;
+    }
+
+    // DIR: display files in the root directory
+    if (strcmp(line, "DIR") == 0) {
+        listDirectory(currentDirectory);
+        return 0;
+    }
+
+    // ROOT: return to the root directory
+    if (strcmp(line, "ROOT") == 0) {
+        currentDirectory = 0;
+        printf("Returned to root directory.\n");
+        return 0;
+    }
+
+    // CD: enter a subdirectory
+    if (sscanf(line, "CD %8s %c",
+               fileName, &extra) == 1) {
+
+        int foundSector, foundIndex;
+
+        if (!findEntryInChain(currentDirectory, fileName,
+                              &foundSector, &foundIndex)) {
+            printf("Directory not found.\n");
+        }
+        else {
+            struct dirEntry *entry =
+                &sector[foundSector].directory.dir[foundIndex];
+
+            if (entry->type != 'D') {
+                printf("Not a directory.\n");
+            }
+            else {
+                currentDirectory = entry->link;
+                printf("Changed directory to '%s'.\n",
+                       fileName);
+            }
+        }
+
         return 0;
     }
 
